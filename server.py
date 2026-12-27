@@ -8,7 +8,9 @@ from urllib.parse import parse_qs, urlsplit
 
 PORT = int(os.environ.get("PORT", "8080"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGE = os.path.join(HERE, "index.html")
+PAGE = os.path.join(HERE, "index.html.gz")   # the game, compressed. Without it, index.html is used
+if not os.path.exists(PAGE):
+    PAGE = os.path.join(HERE, "index.html")
 ROOM_MAX = int(os.environ.get("ROOM_MAX", "16"))    # players in one room
 TOTAL_MAX = int(os.environ.get("TOTAL_MAX", "80"))  # players on the whole server
 LIB = "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js"   # the 3D library the game uses
@@ -18,6 +20,8 @@ RATE = 40             # messages a second from one player, on average
 SLOW = 64 * 1024      # a player with this much unsent data gets newer data later, merged
 IDLE = 600            # leave after this many seconds without playing
 KEYS = {"v", "t", "n", "e", "x", "y", "z", "w", "p", "g", "h", "vx", "vz", "l", "s", "i", "b", "k", "d", "f", "c", "a"}
+
+MARK = b"<script>window.GAME_SERVER=1</script>"
 
 rooms = {}   # room name -> {player id: Player}
 
@@ -30,8 +34,13 @@ class Page:
         stamp = os.stat(PAGE).st_mtime_ns
         if stamp != self.stamp:
             with open(PAGE, "rb") as f:
-                raw = f.read().replace(b"<head>", b"<head><script>window.GAME_SERVER=1</script>", 1)
-            self.raw, self.gz = raw, gzip.compress(raw, 9)
+                raw = f.read()
+            small = None
+            if PAGE.endswith(".gz"):
+                small, raw = raw, gzip.decompress(raw)
+            if MARK not in raw[:4000]:   # tells the page it came from this server
+                small, raw = None, raw.replace(b"<head>", b"<head>" + MARK, 1)
+            self.raw, self.gz = raw, small or gzip.compress(raw, 9)
             self.tag = '"' + hashlib.sha256(raw).hexdigest()[:20] + '"'
             self.stamp = stamp
         return self
@@ -277,7 +286,7 @@ async def warm():
 
 async def main():
     if not os.path.exists(PAGE):
-        sys.exit("index.html has to be in the same folder as server.py")
+        sys.exit("index.html.gz or index.html has to be in the same folder as server.py")
     page.get()
     server = await asyncio.start_server(serve, "0.0.0.0", PORT, limit=32768)
     print("Demolition Day is running. Keep this window open while people play.")
