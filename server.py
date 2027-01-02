@@ -26,15 +26,31 @@ MARK = b"<script>window.GAME_SERVER=1</script>"
 rooms = {}   # room name -> {player id: Player}
 
 
+def page_files():
+    """The game can come in several pieces: index.html.gz, index.html.gz.2, index.html.gz.3 and so on."""
+    files, n = [PAGE], 2
+    while PAGE.endswith(".gz") and os.path.exists(f"{PAGE}.{n}"):
+        files.append(f"{PAGE}.{n}")
+        n += 1
+    return files
+
+
+def page_bytes():
+    out = b""
+    for name in page_files():
+        with open(name, "rb") as f:
+            out += f.read()
+    return out
+
+
 class Page:
     """The game page, compressed once and read again only if the file changes."""
     stamp = None
 
     def get(self):
-        stamp = os.stat(PAGE).st_mtime_ns
+        stamp = [os.stat(f).st_mtime_ns for f in page_files()]
         if stamp != self.stamp:
-            with open(PAGE, "rb") as f:
-                raw = f.read()
+            raw = page_bytes()
             small = None
             if PAGE.endswith(".gz"):
                 small, raw = raw, gzip.decompress(raw)
